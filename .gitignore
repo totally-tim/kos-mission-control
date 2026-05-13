@@ -11,3 +11,5 @@ coverage/
 *.log
 
 .superpowers/
+design.pen
+/docs/superpowers
