@@ -47,7 +47,7 @@ the kOS host and port.
 Web UI
   -> Local agent server
   -> OpenRouter or custom OpenAI-compatible provider
-  -> Mission state, approvals, clarification forms
+  -> Mission state, inline approvals and clarification review tasks
   -> Typed kOS bridge
   -> kOS telnet plus script deployment
   -> Active vessel in KSP
@@ -57,10 +57,10 @@ Web UI
 
 **Web UI**
 
-Mission chat, connection setup, model setup, live telemetry, approvals,
-clarification cards, script diff review, mode controls, and abort/hold controls.
-The UI should feel like an operational tool: dense, calm, readable, and focused
-on state, risk, and intervention.
+Mission chat, connection setup, model setup, live telemetry, inline approval and
+clarification review tasks, script diff review, mode controls, and abort/hold
+controls. The UI should feel like an operational tool: dense, calm, readable,
+and focused on state, risk, and intervention.
 
 **Local Agent Server**
 
@@ -577,6 +577,12 @@ Blocked:
 - Uncontrolled arbitrary terminal execution.
 - Bypassing abort constraints.
 
+Approval cards are rendered as inline review tasks in the mission chat, at the
+point where the agent asks the user for a decision. They are not a persistent
+right-side queue in the default Mission Control layout because approval context
+is conversational: the relevant tool call, reasoning, craft state, and user
+response should remain adjacent.
+
 Approval cards include:
 
 - Proposed action.
@@ -587,6 +593,13 @@ Approval cards include:
 - Rollback or abort plan.
 - Lease scope, bounds, expiry, and repeat count.
 - Approve, reject, or ask for revision actions.
+
+Completed or superseded review tasks collapse into compact chat-log summaries
+that preserve the decision, lease ID, affected script hash, and timestamp. The
+active pending review task stays expanded. If several review tasks are pending,
+the chat shows the newest task expanded and older pending tasks as compact
+expandable rows so they remain visible without consuming the flight-visual
+workspace.
 
 ## Failure Handling
 
@@ -634,12 +647,17 @@ Setup:
 
 Mission Control:
 
-- Left: natural-language mission chat and agent reasoning summary.
-- Center: active vessel status, mission phase, telemetry, objective progress.
-- Right: approvals, clarifications, script diffs, connection/model status.
-- Bottom or toolbar: Observe, Gated Operator, Bounded Autopilot, Hold, Abort.
+- Left: natural-language mission chat, agent reasoning summary, inline review
+  tasks, approvals, clarifications, and script-diff decisions.
+- Center: active vessel status, mission phase, telemetry, objective progress,
+  trajectory, attitude, resource, and control visuals.
+- Header and bottom bars: connection/model status, Observe, Gated Operator,
+  Bounded Autopilot, Hold, Abort, and current kOS authority state.
 
-Pencil-based visual design is deferred until the product spec is stable.
+The Mission Control layout deliberately avoids a default persistent right review
+rail. That space belongs to the flight visuals unless a future responsive mode
+or temporary drawer is explicitly introduced for narrow tasks. The current
+Pencil design reference is `design.pen`.
 
 ## Demo 1: Active Launchpad Rocket
 
