@@ -222,6 +222,9 @@ The bridge must reflect how kOS actually works:
 - Host and port are configurable through `CONFIG:IPADDRESS` and `CONFIG:TPORT`.
 - Telnet has no encryption or authentication. Non-loopback connections require
   explicit user awareness and should be treated as trusted-network-only.
+- Changing `CONFIG:IPADDRESS` away from loopback can trigger a secondary
+  in-game warning dialog that the user must accept before the telnet server is
+  available on that address.
 - The KSP option "Simulate in Background" must be enabled for telnet control
   while another app has focus.
 - On connection, kOS shows a CPU welcome menu. The bridge must list and select
@@ -261,16 +264,25 @@ time it runs that program.
 
 If KSP is on another machine over Tailscale/LAN and no shared `Ships/Script`
 path is configured, the bridge uses a small resident bootstrap loader over
-telnet. The loader receives script chunks and writes them with kOS file APIs
-such as `CREATE`, `OPEN(path):CLEAR`, `WRITE`, and `WRITELN`.
+telnet. The loader receives script chunks and writes them with documented kOS
+file APIs only: `EXISTS`, `DELETEPATH`, `CREATE`, `LOG text TO path`,
+`WRITEJSON`, `READJSON`, `COPYPATH`, and `MOVEPATH`.
 
 The bootstrap upload protocol is explicit:
 
 - The server chunks generated scripts into escaped text payloads with sequence
   numbers, byte counts, target path, temporary path, final path, and checksum.
-- The loader writes only to a temporary path first, clears the temp file before
-  writing, and verifies byte count plus checksum before promotion.
-- Promotion to the final path uses a copy or move step only after validation.
+- The remote bootstrap path is line-oriented text deployment. The server
+  normalizes generated script line endings to LF, sends escaped line chunks, and
+  computes byte counts and checksums over that normalized text.
+- The loader deletes any prior temporary path with `DELETEPATH`, creates a new
+  empty temp file with `CREATE`, appends each decoded line with `LOG`, and
+  writes chunk metadata with `WRITEJSON`.
+- The loader verifies sequence numbers, decoded line count, byte count, and
+  checksum before promotion.
+- Promotion to the final path uses `COPYPATH` or `MOVEPATH` only after
+  validation. The loader never relies on undocumented `VolumeFile` write or
+  clear suffixes.
 - Failed, partial, or mismatched uploads leave the previous final script in
   place and return a structured error.
 - The server records the generated script hash and the kOS-side installed hash
@@ -303,8 +315,12 @@ Manual takeover must be concrete in every generated controller:
   `UNLOCK THROTTLE.` before exit, hold, abort, or user takeover.
 - Raw-control controllers release with `SET SHIP:CONTROL:NEUTRALIZE TO TRUE.`
   before exit, hold, abort, or user takeover.
-- Controllers monitor `CONFIG:SUPPRESSAUTOPILOT` as an emergency user override
-  and transition to takeover/hold when it is enabled.
+- Controllers monitor `CONFIG:SUPPRESSAUTOPILOT` as the kOS emergency
+  suppression signal and transition to takeover/hold when it is enabled.
+- `CONFIG:SUPPRESSAUTOPILOT` is not enough by itself to prove control has been
+  released. Generated scripts must still execute their explicit release path:
+  cooked scripts unlock steering/throttle, and raw-control scripts neutralize
+  raw axes before reporting released authority.
 - Controllers emit a final telemetry record stating which controls were released.
 - The UI shows whether steering, throttle, staging, wheel, and raw controls are
   currently under kOS authority, released, or unknown.
@@ -371,8 +387,18 @@ Every snapshot includes:
   and timestamp.
 - Vessel identity, vessel status, body, latitude, longitude, altitude, radar
   altitude, vertical speed, surface speed, orbital speed, heading, pitch, roll,
-  apoapsis, periapsis, time to apoapsis, time to periapsis, mass, available
-  thrust, throttle, stage number, and current resources reported by kOS.
+  apoapsis, periapsis, time to apoapsis, time to periapsis, orbital period,
+  orbital inclination, orbital eccentricity, mass, available thrust, throttle,
+  stage number, and current resources reported by kOS.
+- Vessel status is normalized to the kOS `SHIP:STATUS` values: `LANDED`,
+  `SPLASHED`, `PRELAUNCH`, `FLYING`, `SUB_ORBITAL`, `ORBITING`, `ESCAPING`, and
+  `DOCKED`. Unknown future values are preserved with an `unknown_status` reason.
+- Orbit telemetry uses `SHIP:OBT` where needed. Apoapsis and periapsis are
+  meters, ETA values are seconds, period is seconds, inclination is degrees, and
+  eccentricity is dimensionless.
+- Stage number records the kOS/KSP convention: `SHIP:STAGENUM` counts down
+  toward stage 0, so higher numbers are lower/earlier stages in the staging
+  stack.
 - Explicit `unknown` markers with reasons for any required telemetry field the
   bridge cannot derive from the current craft or kOS session.
 - Control authority flags for steering, throttle, raw pitch/roll/yaw,
@@ -414,8 +440,12 @@ Every mission starts by inspecting the current craft.
 Rocket inspection:
 
 - kOS CPU/session availability.
-- Vessel name, status, mass, thrust, available thrust, delta-v, stage number.
-- Stage delta-v and resources.
+- Vessel name, status, mass, thrust, available thrust, delta-v summary, stage
+  number.
+- Stage delta-v summaries and resources.
+- Delta-v values come from kOS `DeltaV` structures such as `SHIP:DELTAV` and
+  `SHIP:STAGEDELTAV(num)`. The bridge serializes specific suffixes from those
+  structures instead of treating delta-v as a scalar.
 - Engines, fuel resources, decouplers/separators, launch clamps.
 - Control authority and reaction wheels/RCS, with explicit `unknown` markers for
   capabilities the bridge cannot detect.
@@ -615,13 +645,16 @@ Pencil-based visual design is deferred until the product spec is stable.
 
 Fixture baseline:
 
-- KSP 1.12.x with kOS 1.4.0.0, or a later exact version recorded in the demo
-  log before evidence is accepted.
+- KSP 1.12.x with an exact kOS release pinned at demo time. The default
+  documentation baseline is kOS v1.4.0.0 or later, but the installed version
+  string must be verified against the KSP-KOS/KOS releases page and recorded in
+  the demo log before evidence is accepted.
 - Stock or explicitly documented DLC/mod list.
 - A checked-in reference craft file plus a short user checklist for placing it
   on the launchpad with a kOS CPU.
 - Default target orbit: Kerbin, apoapsis 80-120 km, periapsis at least 70 km,
-  final eccentricity below 0.08 unless the user chooses a different target.
+  final `SHIP:OBT:ECCENTRICITY` below 0.08 unless the user chooses a different
+  target.
 
 Acceptance criteria:
 
@@ -642,8 +675,10 @@ Acceptance criteria:
 
 Fixture baseline:
 
-- KSP 1.12.x with kOS 1.4.0.0, or a later exact version recorded in the demo
-  log before evidence is accepted.
+- KSP 1.12.x with an exact kOS release pinned at demo time. The default
+  documentation baseline is kOS v1.4.0.0 or later, but the installed version
+  string must be verified against the KSP-KOS/KOS releases page and recorded in
+  the demo log before evidence is accepted.
 - Stock or explicitly documented DLC/mod list.
 - A checked-in reference craft file plus a short user checklist for placing it
   on the runway with a kOS CPU.
@@ -676,9 +711,11 @@ Acceptance criteria:
   transcripts.
 - Unit-test script deployment in same-machine and remote-safe modes.
 - Unit-test the bootstrap upload protocol for chunk ordering, escaping, checksum
-  mismatch, partial upload recovery, and final script preservation.
+  mismatch, partial upload recovery, use of documented kOS file APIs only, and
+  final script preservation.
 - Unit-test telemetry schema parsing, unit normalization, stale thresholds, and
-  objective state transitions.
+  objective state transitions, including kOS status values, stage countdown
+  convention, and orbit metrics needed for demo pass/fail checks.
 - Snapshot-test generated KerboScript for required watchdogs, abort handlers,
   manual takeover release commands, and forbidden patterns such as slow logic
   inside `LOCK` expressions.
@@ -726,12 +763,16 @@ Secrets:
 - KSP-KOS/KOS repository: https://github.com/KSP-KOS/KOS
 - kOS telnet docs: https://github.com/KSP-KOS/KOS/blob/develop/doc/source/general/telnet.rst
 - kOS volumes docs: https://github.com/KSP-KOS/KOS/blob/develop/doc/source/general/volumes.rst
+- kOS configuration docs: https://github.com/KSP-KOS/KOS/blob/develop/doc/source/structures/misc/config.rst
 - kOS file I/O docs: https://github.com/KSP-KOS/KOS/blob/develop/doc/source/commands/files.rst
 - kOS VolumeFile docs: https://github.com/KSP-KOS/KOS/blob/develop/doc/source/structures/volumes_and_files/volumefile.rst
 - kOS cooked control docs: https://github.com/KSP-KOS/KOS/blob/develop/doc/source/commands/flight/cooked.rst
 - kOS raw control docs: https://github.com/KSP-KOS/KOS/blob/develop/doc/source/commands/flight/raw.rst
+- kOS orbit docs: https://github.com/KSP-KOS/KOS/blob/develop/doc/source/structures/orbits/orbit.rst
 - kOS vessel docs: https://github.com/KSP-KOS/KOS/blob/develop/doc/source/structures/vessels/vessel.rst
+- kOS DeltaV docs: https://github.com/KSP-KOS/KOS/blob/develop/doc/source/structures/vessels/deltav.rst
 - kOS stage docs: https://github.com/KSP-KOS/KOS/blob/develop/doc/source/structures/vessels/stage.rst
+- KSP-KOS/KOS releases: https://github.com/KSP-KOS/KOS/releases
 - OpenRouter API overview: https://openrouter.ai/docs/api/reference/overview/
 - OpenRouter API parameters: https://openrouter.ai/docs/api/reference/parameters
 - OpenRouter tool calling: https://openrouter.ai/docs/features/tool-calling/
