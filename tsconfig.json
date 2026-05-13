@@ -1,0 +1,10 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./packages/core" },
+    { "path": "./packages/kos-bridge" },
+    { "path": "./packages/script-library" },
+    { "path": "./apps/server" },
+    { "path": "./apps/web" }
+  ]
+}

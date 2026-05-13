@@ -1,33 +1,77 @@
 # kOS Mission Control
 
-Natural-language mission control for kOS-equipped Kerbal Space Program craft.
+Local natural-language mission control for kOS-equipped Kerbal Space Program craft.
 
-This repository currently contains the public design spec for a local-only MVP.
-The goal is a self-hosted webapp that connects to a player's kOS telnet endpoint,
-uses OpenRouter or another OpenAI-compatible provider for model calls, and
-exposes kOS capabilities to the LLM through typed tools, approvals, structured
-clarifications, and kOS-side safety controllers.
+The app runs on your machine, connects to a live kOS telnet CPU, uses an OpenAI-compatible provider for planning/tool calls, and gates craft-changing actions through inline approval tasks and scoped leases. There is no production mock bridge.
 
-## MVP Direction
+## Setup
 
-- Local app, no hosted backend.
-- Configurable kOS host and port for same-machine, LAN, or Tailscale setups.
-- OpenRouter by default, with custom OpenAI-compatible API domain override.
-- Two agent modes:
-  - Gated Operator for long-horizon planning and KerboScript generation.
-  - Bounded Autopilot for continuous objective control with safety policy gates.
-- Active-craft demos:
-  - Launchpad rocket: launch, orbit, circularize.
-  - Runway plane: take off, fly outbound, return, land.
+The Bun dependency age gate is already configured in `bunfig.toml`:
 
-## Design Spec
+```toml
+[install]
+minimumReleaseAge = 172800
+```
 
-See [docs/superpowers/specs/2026-05-13-kos-natural-language-mission-control-design.md](docs/superpowers/specs/2026-05-13-kos-natural-language-mission-control-design.md).
+Install and run:
 
-## Status
+```bash
+bun install
+bun run dev
+```
 
-Design phase. No runnable implementation has landed yet.
+Open `http://127.0.0.1:5173`.
 
-## License
+## Provider
 
-MIT
+Use the setup screen to enter:
+
+- OpenRouter or custom OpenAI-compatible base URL.
+- API key. It is written only to `.kosmc/secrets.json`.
+- Planner and executor model IDs.
+
+The app checks whether the executor supports tool calls and reliable tool choice before enabling craft control.
+
+## kOS
+
+Default kOS telnet is:
+
+```text
+127.0.0.1:5410
+```
+
+The port is kOS `CONFIG:TPORT`. For Tailscale/LAN hosts, set kOS `CONFIG:IPADDRESS` in-game and accept the extra kOS warning dialog. Telnet is unauthenticated and unencrypted, so only use trusted private networks.
+
+The setup screen lists the kOS CPU welcome menu rows and open telnet counts. Pick the active vessel CPU before opening mission control.
+
+## Live E2E
+
+Rocket objective:
+
+1. Load a kOS-equipped launchpad rocket.
+2. Connect the CPU in setup.
+3. Ask for a 100 km orbit.
+4. Approve inline launch and staging tasks.
+5. Confirm final apoapsis 80-120 km, periapsis at least 70 km, eccentricity below 0.08, and released controls.
+
+Plane objective:
+
+1. Load a runway aircraft with kOS.
+2. Confirm raw-control and landing capability unknowns or blockers.
+3. Approve the runway return objective only when the craft is suitable.
+4. Confirm takeoff, outbound leg, return, touchdown, rollout stop, brakes on, and raw controls neutralized.
+
+Mission logs are available at:
+
+```text
+GET /api/missions/:missionId/log
+GET /api/missions/:missionId/summary
+```
+
+## Verification
+
+```bash
+bun run verify
+```
+
+The kOS telnet bridge tests bind local TCP sockets. If a sandbox blocks local listeners, rerun the test command with permission to bind `127.0.0.1`.

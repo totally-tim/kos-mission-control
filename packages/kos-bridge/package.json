@@ -1,0 +1,10 @@
+{
+  "name": "@kosmc/kos-bridge",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "dependencies": {
+    "@kosmc/core": "workspace:*",
+    "@kosmc/script-library": "workspace:*"
+  }
+}
